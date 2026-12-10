@@ -16,7 +16,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
 
-  let state = { limit: 5, used: 0, guesses: [] };
+  let state = { limit: 3, used: 0, guesses: [] };
 
   async function api(path, opts = {}) {
     const r = await fetch(`${API}/${path}`, {
@@ -76,7 +76,7 @@
 
   async function loadState() {
     say("");
-    if (!pid()) { state = { limit: 5, used: 0, guesses: [] }; renderMine(); return; }
+    if (!pid()) { state = { limit: 3, used: 0, guesses: [] }; renderMine(); return; }
     try {
       state = await api(`state?player_id=${encodeURIComponent(pid())}`);
       renderMine();

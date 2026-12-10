@@ -121,4 +121,4 @@ export function kstToday(now: Date = new Date()): string {
   return k.toISOString().slice(0, 10);
 }
 
-export const DAILY_LIMIT = 5;
+export const DAILY_LIMIT = 3;

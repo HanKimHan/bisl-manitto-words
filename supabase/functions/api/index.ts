@@ -159,7 +159,7 @@ async function guess(body: { player_id?: unknown; word?: unknown }) {
   if (dup) {
     return { duplicate: true, word: dup.word, score: dup.score, blocked: dup.blocked, used: prev.length, limit: DAILY_LIMIT };
   }
-  if (prev.length >= DAILY_LIMIT) throw new HttpError(429, "오늘의 5단어를 모두 썼어요. 내일 다시 도전해 주세요!");
+  if (prev.length >= DAILY_LIMIT) throw new HttpError(429, `오늘의 ${DAILY_LIMIT}번 기회를 모두 썼어요. 내일 다시 도전해 주세요!`);
 
   // 이름·별명: 차단 (기회 소모)
   // 설명 속 단어: 차단하면 설명에 있다는 게 드러나므로, 무관한 단어 수준의 가짜 점수를 돌려줌
