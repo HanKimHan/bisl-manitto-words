@@ -1,9 +1,7 @@
 (() => {
   const cfg = window.MANITTO_CONFIG || {};
   const API = `${(cfg.SUPABASE_URL || "").replace(/\/$/, "")}/functions/v1/api`;
-  const HEADERS = cfg.SUPABASE_ANON_KEY
-    ? { apikey: cfg.SUPABASE_ANON_KEY, Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}` }
-    : {};
+  const HEADERS = cfg.SUPABASE_ANON_KEY ? { apikey: cfg.SUPABASE_ANON_KEY } : {};
 
   const $ = (id) => document.getElementById(id);
   const el = {

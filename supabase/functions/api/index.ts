@@ -21,11 +21,18 @@ const CORS = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
-const db = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  { auth: { persistSession: false } },
-);
+// 서버 전용 키: 새 secret 키(SUPABASE_SECRET_KEYS.default) 우선, 없으면 레거시 service_role
+function serverKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    if (keys?.default) return keys.default;
+  } catch { /* fall through */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+}
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), {
+  auth: { persistSession: false },
+});
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
