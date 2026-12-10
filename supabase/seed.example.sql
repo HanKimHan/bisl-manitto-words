@@ -11,7 +11,10 @@ insert into public.members (name, aliases, sentences) values
 on conflict (name) do update
   set aliases = excluded.aliases, sentences = excluded.sentences;
 
+-- 마니또 짝: 김철수의 마니또는 홍길동 (김철수가 들어와서 홍길동 설명을 맞힘)
+update public.members set manitto_id = (select id from public.members where name = '홍길동') where name = '김철수';
+update public.members set manitto_id = (select id from public.members where name = '김철수') where name = '홍길동';
+
 -- 관리자용 쿼리
--- 닉네임의 마니또 고정 해제:   delete from public.players where nickname = '닉네임';
 -- 오늘 기록 초기화(테스트용):   delete from public.guesses where day = (now() at time zone 'Asia/Seoul')::date;
 -- 멤버 숨기기:                  update public.members set active = false where name = '이름';

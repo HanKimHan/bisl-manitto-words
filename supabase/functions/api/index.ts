@@ -1,4 +1,5 @@
 // Supabase Edge Function: /functions/v1/api/{members|state|guess|leaderboard}
+// 마니띠가 자기 이름으로 들어와, 자기 마니또를 설명한 문장에 가까운 단어를 맞힙니다.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   bestSimilarity,
@@ -8,7 +9,6 @@ import {
   l2normalize,
   type Member,
   normalize,
-  validateNickname,
   validateWord,
 } from "./logic.ts";
 
@@ -47,6 +47,8 @@ class HttpError extends Error {
   }
 }
 
+type Row = Member & { active: boolean; manitto_id: number | null; emb: number[][] | null; emb_key: string | null };
+
 // ---------- Gemini 임베딩 ----------
 async function embed(text: string): Promise<number[]> {
   const key = Deno.env.get("GEMINI_API_KEY");
@@ -78,13 +80,39 @@ async function sha(s: string): Promise<string> {
 }
 
 /** 정답 문장 임베딩 (문장이 바뀌었을 때만 다시 계산해 캐시) */
-async function sentenceVectors(m: Member & { emb: number[][] | null; emb_key: string | null }) {
+async function sentenceVectors(m: Row) {
   const key = await sha(`${GEMINI_MODEL}:${DIM}:${JSON.stringify(m.sentences)}`);
   if (m.emb && m.emb_key === key) return m.emb;
   const vecs: number[][] = [];
   for (const s of m.sentences) vecs.push(await embed(s));
   await db.from("members").update({ emb: vecs, emb_key: key }).eq("id", m.id);
   return vecs;
+}
+
+// ---------- 데이터 ----------
+async function allMembers(): Promise<Row[]> {
+  const { data, error } = await db
+    .from("members")
+    .select("id,name,aliases,sentences,active,manitto_id,emb,emb_key");
+  if (error) throw new HttpError(500, error.message);
+  return (data ?? []) as Row[];
+}
+
+function parsePlayerId(v: unknown): number {
+  const id = Number(v);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, "이름을 선택해 주세요.");
+  return id;
+}
+
+async function todaysGuesses(playerId: number, day: string) {
+  const { data, error } = await db
+    .from("guesses")
+    .select("word,norm,score,blocked,created_at")
+    .eq("player_id", playerId)
+    .eq("day", day)
+    .order("created_at");
+  if (error) throw new HttpError(500, error.message);
+  return data ?? [];
 }
 
 // ---------- 핸들러 ----------
@@ -94,22 +122,10 @@ async function listMembers() {
   return data;
 }
 
-async function todaysGuesses(nickname: string, day: string) {
-  const { data, error } = await db
-    .from("guesses")
-    .select("word,norm,score,blocked,created_at")
-    .eq("nickname", nickname)
-    .eq("day", day)
-    .order("created_at");
-  if (error) throw new HttpError(500, error.message);
-  return data ?? [];
-}
-
-async function state(nickname: string) {
-  const err = validateNickname(nickname);
-  if (err) throw new HttpError(400, err);
+async function state(playerIdRaw: string | null) {
+  const playerId = parsePlayerId(playerIdRaw);
   const day = kstToday();
-  const g = await todaysGuesses(nickname.trim(), day);
+  const g = await todaysGuesses(playerId, day);
   return {
     day,
     limit: DAILY_LIMIT,
@@ -118,39 +134,23 @@ async function state(nickname: string) {
   };
 }
 
-async function guess(body: { nickname?: unknown; member_id?: unknown; word?: unknown }) {
-  const nErr = validateNickname(body.nickname);
-  if (nErr) throw new HttpError(400, nErr);
+async function guess(body: { player_id?: unknown; word?: unknown }) {
+  const playerId = parsePlayerId(body.player_id);
   const wErr = validateWord(body.word);
   if (wErr) throw new HttpError(400, wErr);
-  const nickname = (body.nickname as string).trim();
   const word = (body.word as string).trim();
-  const memberId = Number(body.member_id);
-  if (!Number.isInteger(memberId)) throw new HttpError(400, "마니또를 선택해 주세요.");
 
-  const { data: members, error: mErr } = await db
-    .from("members")
-    .select("id,name,aliases,sentences,emb,emb_key")
-    .eq("active", true);
-  if (mErr) throw new HttpError(500, mErr.message);
-  const target = members!.find((m) => m.id === memberId);
-  if (!target) throw new HttpError(400, "없는 멤버예요.");
-
-  // 닉네임 ↔ 마니또 고정
-  const { data: player } = await db.from("players").select("member_id").eq("nickname", nickname).maybeSingle();
-  if (!player) {
-    const { error } = await db.from("players").insert({ nickname, member_id: memberId });
-    if (error && error.code !== "23505") throw new HttpError(500, error.message);
-    if (error) {
-      const { data: p2 } = await db.from("players").select("member_id").eq("nickname", nickname).single();
-      if (p2!.member_id !== memberId) throw new HttpError(409, "이 닉네임은 이미 다른 마니또로 시작했어요.");
-    }
-  } else if (player.member_id !== memberId) {
-    throw new HttpError(409, "이 닉네임은 이미 다른 마니또로 시작했어요. 바꾸려면 관리자에게 말해 주세요.");
+  const members = await allMembers();
+  const player = members.find((m) => m.id === playerId && m.active);
+  if (!player) throw new HttpError(400, "없는 멤버예요.");
+  const target = members.find((m) => m.id === player.manitto_id);
+  if (!target) throw new HttpError(409, "아직 마니또가 배정되지 않았어요. 관리자에게 말해 주세요.");
+  if (!target.sentences?.length) {
+    throw new HttpError(409, "관리자가 아직 마니또 설명을 등록하지 않았어요. 조금만 기다려 주세요!");
   }
 
   const day = kstToday();
-  const prev = await todaysGuesses(nickname, day);
+  const prev = await todaysGuesses(playerId, day);
   const norm = normalize(word);
   const dup = prev.find((g) => g.norm === norm);
   if (dup) {
@@ -158,15 +158,15 @@ async function guess(body: { nickname?: unknown; member_id?: unknown; word?: unk
   }
   if (prev.length >= DAILY_LIMIT) throw new HttpError(429, "오늘의 5단어를 모두 썼어요. 내일 다시 도전해 주세요!");
 
-  // 금지어: 기회는 소모되고, 어떤 이유인지는 알려주지 않음 (정답 문장 단서 방지)
-  const banned = checkBanned(word, target as Member, members as Member[]);
+  // 금지어: 모든 멤버 이름·별명 + 마니또 설명 속 단어. 이유는 알려주지 않고 기회만 소모
+  const banned = checkBanned(word, target, members);
   let score: number | null = null;
   if (!banned) {
-    const [wv, sv] = await Promise.all([embed(word), sentenceVectors(target as never)]);
+    const [wv, sv] = await Promise.all([embed(word), sentenceVectors(target)]);
     score = Math.round(bestSimilarity(wv, sv) * 10000) / 100; // 코사인 × 100, 소수점 2자리
   }
   const { error: gErr } = await db.from("guesses").insert({
-    nickname, member_id: memberId, day, word, norm, score, blocked: !!banned,
+    player_id: playerId, target_id: target.id, day, word, norm, score, blocked: !!banned,
   });
   if (gErr) {
     if (gErr.code === "23505") throw new HttpError(409, "이미 입력한 단어예요.");
@@ -175,24 +175,27 @@ async function guess(body: { nickname?: unknown; member_id?: unknown; word?: unk
   return { word, score, blocked: !!banned, used: prev.length + 1, limit: DAILY_LIMIT };
 }
 
+/** 오늘의 최고 점수 (이름 + 점수만, 단어는 비공개) */
 async function leaderboard() {
   const day = kstToday();
-  const { data, error } = await db
-    .from("guesses")
-    .select("nickname,word,score,created_at")
-    .eq("day", day)
-    .eq("blocked", false)
-    .order("score", { ascending: false })
-    .order("created_at", { ascending: true })
-    .limit(1000);
+  const [{ data, error }, names] = await Promise.all([
+    db.from("guesses")
+      .select("player_id,score,created_at")
+      .eq("day", day)
+      .eq("blocked", false)
+      .order("score", { ascending: false })
+      .order("created_at", { ascending: true })
+      .limit(1000),
+    db.from("members").select("id,name"),
+  ]);
   if (error) throw new HttpError(500, error.message);
-  const seen = new Set<string>();
+  const nameOf = new Map((names.data ?? []).map((m) => [m.id, m.name]));
+  const seen = new Set<number>();
   const rows = [];
   for (const r of data ?? []) {
-    if (seen.has(r.nickname)) continue;
-    seen.add(r.nickname);
-    rows.push({ nickname: r.nickname, word: r.word, score: r.score });
-    if (rows.length >= 50) break;
+    if (seen.has(r.player_id)) continue;
+    seen.add(r.player_id);
+    rows.push({ name: nameOf.get(r.player_id) ?? "?", score: r.score });
   }
   return { day, rows };
 }
@@ -204,7 +207,7 @@ Deno.serve(async (req) => {
     const parts = url.pathname.split("/").filter(Boolean);
     const route = parts[parts.indexOf("api") + 1] ?? "";
     if (req.method === "GET" && route === "members") return json(await listMembers());
-    if (req.method === "GET" && route === "state") return json(await state(url.searchParams.get("nickname") ?? ""));
+    if (req.method === "GET" && route === "state") return json(await state(url.searchParams.get("player_id")));
     if (req.method === "GET" && route === "leaderboard") return json(await leaderboard());
     if (req.method === "POST" && route === "guess") return json(await guess(await req.json()));
     return json({ error: "not found" }, 404);
