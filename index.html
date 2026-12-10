@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>마니또 단어 게임 · BISL</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">BISL MANITTO</p>
+      <h1>마니또를 단어 하나로</h1>
+      <p class="lede">
+        내 마니또를 떠올리게 하는 단어를 써보세요. 관리자가 미리 써둔 마니또 설명 문장과
+        의미가 얼마나 가까운지 점수로 알려드려요. 하루 5단어, 오늘의 최고 점수로 순위가 매겨져요.
+      </p>
+    </header>
+
+    <section class="card" id="setup">
+      <label>닉네임
+        <input id="nickname" maxlength="12" placeholder="2~12자" autocomplete="off" />
+      </label>
+      <label>내 마니또
+        <select id="member"><option value="">불러오는 중…</option></select>
+      </label>
+      <p class="hint" id="lockHint">처음 단어를 내면 닉네임과 마니또가 고정돼요.</p>
+    </section>
+
+    <section class="card">
+      <form id="guessForm">
+        <input id="word" maxlength="20" placeholder="마니또를 떠올리게 하는 단어" autocomplete="off" />
+        <button type="submit" id="submit">제출</button>
+      </form>
+      <div class="meta">
+        <span id="remaining">오늘 남은 기회 5/5</span>
+        <span class="rules">이름·별명, 다른 멤버 이름, 정답 문장 속 단어는 쓸 수 없어요 (쓰면 기회만 사라져요)</span>
+      </div>
+      <p id="message" role="status"></p>
+      <ol id="myGuesses" class="guesses"></ol>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>오늘의 리더보드</h2>
+        <button class="ghost" id="refresh" type="button">새로고침</button>
+      </div>
+      <table id="board">
+        <thead><tr><th>#</th><th>닉네임</th><th>최고 단어</th><th class="num">유사도</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint">점수는 단어와 정답 문장의 코사인 유사도 × 100 (Gemini 임베딩). 매일 자정(KST)에 초기화돼요.</p>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
