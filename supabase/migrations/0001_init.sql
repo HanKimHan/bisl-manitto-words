@@ -36,3 +36,9 @@ alter table public.members enable row level security;
 alter table public.players enable row level security;
 alter table public.guesses enable row level security;
 -- 정책을 만들지 않으므로 anon/authenticated 키로는 읽기·쓰기 모두 불가
+
+-- Edge Function(서버 키)만 테이블 접근
+-- (프로젝트 생성 시 "Grant API access to new tables automatically"를 껐을 때 필요)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.members, public.players, public.guesses to service_role;
+grant usage, select on all sequences in schema public to service_role;
