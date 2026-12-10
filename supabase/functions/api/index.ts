@@ -14,6 +14,9 @@ import {
 
 const GEMINI_MODEL = "gemini-embedding-001";
 const DIM = 768;
+// 설명 속 단어에 돌려줄 가짜 점수 범위 (무관한 단어가 보통 받는 점수대)
+const DECOY_MIN = 56;
+const DECOY_MAX = 64;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -158,21 +161,26 @@ async function guess(body: { player_id?: unknown; word?: unknown }) {
   }
   if (prev.length >= DAILY_LIMIT) throw new HttpError(429, "오늘의 5단어를 모두 썼어요. 내일 다시 도전해 주세요!");
 
-  // 금지어: 모든 멤버 이름·별명 + 마니또 설명 속 단어. 이유는 알려주지 않고 기회만 소모
-  const banned = checkBanned(word, target, members);
+  // 이름·별명: 차단 (기회 소모)
+  // 설명 속 단어: 차단하면 설명에 있다는 게 드러나므로, 무관한 단어 수준의 가짜 점수를 돌려줌
+  const reason = checkBanned(word, target, members);
+  const blocked = reason === "name";
+  const decoy = reason === "sentence";
   let score: number | null = null;
-  if (!banned) {
+  if (decoy) {
+    score = Math.round((DECOY_MIN + Math.random() * (DECOY_MAX - DECOY_MIN)) * 100) / 100;
+  } else if (!blocked) {
     const [wv, sv] = await Promise.all([embed(word), sentenceVectors(target)]);
     score = Math.round(bestSimilarity(wv, sv) * 10000) / 100; // 코사인 × 100, 소수점 2자리
   }
   const { error: gErr } = await db.from("guesses").insert({
-    player_id: playerId, target_id: target.id, day, word, norm, score, blocked: !!banned,
+    player_id: playerId, target_id: target.id, day, word, norm, score, blocked, decoy,
   });
   if (gErr) {
     if (gErr.code === "23505") throw new HttpError(409, "이미 입력한 단어예요.");
     throw new HttpError(500, gErr.message);
   }
-  return { word, score, blocked: !!banned, used: prev.length + 1, limit: DAILY_LIMIT };
+  return { word, score, blocked, used: prev.length + 1, limit: DAILY_LIMIT };
 }
 
 /** 오늘의 최고 점수 (이름 + 점수만, 단어는 비공개) */
